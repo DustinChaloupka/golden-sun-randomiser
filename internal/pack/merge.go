@@ -15,12 +15,17 @@ func Merge(gs1, gs2 []byte) ([]byte, Manifest, error) {
 		return nil, Manifest{}, fmt.Errorf("gs2: %w", err)
 	}
 
+	relocatedGS2, _, err := RelocateGS2(gs2)
+	if err != nil {
+		return nil, Manifest{}, fmt.Errorf("relocate gs2: %w", err)
+	}
+
 	image := make([]byte, CartSize)
 	for i := range image {
 		image[i] = PaddingFill
 	}
 	copy(image[GS1Offset:], gs1)
-	copy(image[GS2Offset:], gs2)
+	copy(image[GS2Offset:], relocatedGS2)
 
 	manifest := BuildManifest(image)
 	if err := VerifyStructure(image); err != nil {
