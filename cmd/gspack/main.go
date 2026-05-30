@@ -22,6 +22,8 @@ func main() {
 		os.Exit(runVerify(os.Args[2:]))
 	case "inspect":
 		os.Exit(runInspect(os.Args[2:]))
+	case "sync-save":
+		os.Exit(runSyncSave(os.Args[2:]))
 	case "help", "-h", "--help":
 		usage()
 		os.Exit(0)
@@ -39,6 +41,7 @@ Usage:
   gspack merge  --gs1 <path> --gs2 <path> --out <path>
   gspack verify --rom <path>
   gspack inspect --rom <path> [--json] [--manifest-out <path>]
+  gspack sync-save --save <path> [--gs1-slot <0-2>] [--gs2-slot <0-2>]
 
 `)
 }
@@ -171,3 +174,54 @@ func runInspect(args []string) int {
 	}
 	return 0
 }
+
+func runSyncSave(args []string) int {
+	fs := flag.NewFlagSet("sync-save", flag.ExitOnError)
+	savePath := fs.String("save", "", "path to the shared save file")
+	gs1Slot := fs.Int("gs1-slot", 0, "GS1 source slot (0-2)")
+	gs2Slot := fs.Int("gs2-slot", 0, "GS2 target slot (0-2)")
+	_ = fs.Parse(args)
+
+	if *savePath == "" {
+		fmt.Fprintln(os.Stderr, "sync-save requires --save")
+		return 2
+	}
+	if *gs1Slot < 0 || *gs1Slot > 2 || *gs2Slot < 0 || *gs2Slot > 2 {
+		fmt.Fprintln(os.Stderr, "slot indices must be between 0 and 2")
+		return 2
+	}
+
+	data, err := os.ReadFile(*savePath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "read save: %v\n", err)
+		return 1
+	}
+
+	if len(data) != pack.SaveSize {
+		if len(data) == pack.RegionSize {
+			fmt.Fprintf(os.Stderr, "input save is 64KB, auto-expanding to 128KB shared format...\n")
+			expanded := make([]byte, pack.SaveSize)
+			copy(expanded, data)
+			data = expanded
+		} else {
+			fmt.Fprintf(os.Stderr, "invalid save file size: got %d bytes, want %d or %d\n", len(data), pack.RegionSize, pack.SaveSize)
+			return 1
+		}
+	}
+
+	err = pack.SyncSave(data, *gs1Slot, *gs2Slot)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "sync failed: %v\n", err)
+		return 1
+	}
+
+	err = os.WriteFile(*savePath, data, 0o644)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "write save: %v\n", err)
+		return 1
+	}
+
+	fmt.Fprintf(os.Stderr, "successfully synchronized GS1 slot %d to GS2 slot %d in %s\n", *gs1Slot, *gs2Slot, *savePath)
+	return 0
+}
+
